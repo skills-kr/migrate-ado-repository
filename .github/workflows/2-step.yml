@@ -18,11 +18,11 @@ env:
 jobs:
   find_exercise:
     if: github.run_number != 1
-    name: Find Exercise Issue
-    uses: skills/exercise-toolkit/.github/workflows/find-exercise-issue.yml@v0.8.1
+    name: 실습 이슈 찾기
+    uses: skills-kr/exercise-toolkit/.github/workflows/find-exercise-issue.yml@kr-v0.6.0
 
   check_step_work:
-    name: Check step work
+    name: 단계 작업 확인
     needs: [find_exercise]
     runs-on: ubuntu-latest
     env:
@@ -33,14 +33,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Get response templates
+      - name: 응답 템플릿 가져오기
         uses: actions/checkout@v6
         with:
-          repository: skills/exercise-toolkit
+          repository: skills-kr/exercise-toolkit
           path: exercise-toolkit
-          ref: v0.8.1
+          ref: kr-v0.6.0
 
-      - name: Find last comment
+      - name: 마지막 댓글 찾기
         id: find-last-comment
         uses: peter-evans/find-comment@v4
         with:
@@ -50,7 +50,7 @@ jobs:
 
       # START: Check practical exercise
 
-      - name: Check for github_org configuration
+      - name: github_org 설정 확인
         id: check-github-org
         continue-on-error: true
         uses: skills/action-keyphrase-checker@v1
@@ -61,7 +61,7 @@ jobs:
           minimum-occurrences: 1
           maximum-occurrences: 1
 
-      - name: Check for target_github_repo_name configuration
+      - name: target_github_repo_name 설정 확인
         id: check-repo-name
         continue-on-error: true
         uses: skills/action-keyphrase-checker@v1
@@ -74,7 +74,7 @@ jobs:
 
       # END: Check practical exercise
 
-      - name: Update comment - step results
+      - name: 댓글 업데이트 - 단계 결과
         uses: GrantBirki/comment@v2.1.1
         with:
           repository: ${{ env.ISSUE_REPOSITORY }}
@@ -90,27 +90,27 @@ jobs:
               - description: "Added target_github_repo_name configuration"
                 passed: ${{ steps.check-repo-name.outcome == 'success' }}
 
-      - name: Fail job if not all checks passed
+      - name: 모든 검사가 통과하지 않으면 실패
         if: contains(steps.*.outcome, 'failure')
         run: exit 1
 
   load_config:
     needs: [find_exercise]
-    name: Load Config File
+    name: 설정 파일 로드
     runs-on: ubuntu-latest
     outputs:
       config: ${{ steps.load-config.outputs.result }}
     steps:
       - uses: actions/checkout@v6
 
-      - name: Load YAML config with yq
+      - name: yq로 YAML 설정 로드
         id: load-config
         uses: mikefarah/yq@v4.52.4
         with:
           cmd: yq eval -o=json './ado/config.yml'
 
   post_next_step_content:
-    name: Post next step content
+    name: 다음 단계 내용 게시
     needs: [find_exercise, check_step_work, load_config]
     runs-on: ubuntu-latest
     env:
@@ -121,14 +121,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Get response templates
+      - name: 응답 템플릿 가져오기
         uses: actions/checkout@v6
         with:
-          repository: skills/exercise-toolkit
+          repository: skills-kr/exercise-toolkit
           path: exercise-toolkit
-          ref: v0.8.1
+          ref: kr-v0.6.0
 
-      - name: Create comment - step finished
+      - name: 댓글 생성 - 단계 완료
         uses: GrantBirki/comment@v2.1.1
         with:
           repository: ${{ env.ISSUE_REPOSITORY }}
@@ -137,7 +137,7 @@ jobs:
           vars: |
             next_step_number: 3
 
-      - name: Create comment - add step content
+      - name: 댓글 생성 - 단계 내용 추가
         uses: GrantBirki/comment@v2.1.1
         with:
           repository: ${{ env.ISSUE_REPOSITORY }}
@@ -150,16 +150,36 @@ jobs:
             github_org: ${{ fromJson(needs.load_config.outputs.config).github_org }}
             target_github_repo_name: ${{ fromJson(needs.load_config.outputs.config).target_github_repo_name }}
 
-      - name: Create comment - watching for progress
+      - name: 댓글 생성 - 진행 상황 확인 중
         uses: GrantBirki/comment@v2.1.1
         with:
           repository: ${{ env.ISSUE_REPOSITORY }}
           issue-number: ${{ env.ISSUE_NUMBER }}
           file: exercise-toolkit/markdown-templates/step-feedback/watching-for-progress.md
 
-      - name: Disable current workflow and enable next one
+      - name: 현재 워크플로우 비활성화 및 다음 워크플로우 활성화
         run: |
           gh workflow disable "${{github.workflow}}"
           gh workflow enable "Step 3"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Workshop Tracker에 단계 보고
+        if: success()
+        continue-on-error: true
+        run: |
+          SESSION_ID=$(jq -r '.sessionId' .github/workshop-config.json)
+          TRACK=$(jq -r '.track' .github/workshop-config.json)
+          API_URL=$(jq -r '.apiUrl' .github/workshop-config.json)
+          curl -s -X POST "$API_URL" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "sessionId": "'"$SESSION_ID"'",
+              "type": "step",
+              "step": 2,
+              "description": "마이그레이션 도구 설정",
+              "username": "'"$GITHUB_ACTOR"'",
+              "repo": "'"$GITHUB_REPOSITORY"'",
+              "track": "'"$TRACK"'",
+              "runId": "'"$GITHUB_RUN_ID"'"
+            }' || true

@@ -1,4 +1,4 @@
-name: Step 4 # Last step of the exercise
+name: Step 4 # 실습 마지막 단계
 
 on:
   issue_comment:
@@ -14,10 +14,10 @@ env:
 
 jobs:
   check_keywords:
-    name: Check issue comment text for required keyword
+    name: 이슈 댓글에서 필수 키워드 확인
     runs-on: ubuntu-latest
     steps:
-      - name: Check for professortocat reference
+      - name: professortocat 참조 확인
         id: check_professortocat
         uses: skills/action-keyphrase-checker@v1
         with:
@@ -27,11 +27,11 @@ jobs:
           minimum-occurrences: 1
 
   find_exercise:
-    name: Find Exercise Issue
-    uses: skills/exercise-toolkit/.github/workflows/find-exercise-issue.yml@v0.8.1
+    name: 실습 이슈 찾기
+    uses: skills-kr/exercise-toolkit/.github/workflows/find-exercise-issue.yml@kr-v0.6.0
 
   post_review_content:
-    name: Post review content
+    name: 검토 내용 게시
     needs: [find_exercise, check_keywords]
     runs-on: ubuntu-latest
     env:
@@ -42,36 +42,64 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Get response templates
+      - name: 응답 템플릿 가져오기
         uses: actions/checkout@v6
         with:
-          repository: skills/exercise-toolkit
+          repository: skills-kr/exercise-toolkit
           path: exercise-toolkit
-          ref: v0.8.1
+          ref: kr-v0.6.0
 
-      - name: Create comment - step finished - final review next
+      - name: 댓글 생성 - 단계 완료 - 최종 검토 다음
         uses: GrantBirki/comment@v2.1.1
         with:
           repository: ${{ env.ISSUE_REPOSITORY }}
           issue-number: ${{ env.ISSUE_NUMBER }}
           file: exercise-toolkit/markdown-templates/step-feedback/lesson-review.md
 
-      - name: Create comment - add review content
+      - name: 댓글 생성 - 검토 내용 추가
         uses: GrantBirki/comment@v2.1.1
         with:
           repository: ${{ env.ISSUE_REPOSITORY }}
           issue-number: ${{ env.ISSUE_NUMBER }}
           file: ${{ env.REVIEW_FILE }}
 
-      - name: Disable current workflow
+      - name: 현재 워크플로우 비활성화
         run: gh workflow disable "${{github.workflow}}"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   finish_exercise:
-    name: Finish Exercise
+    name: 실습 완료
     needs: [find_exercise, post_review_content]
-    uses: skills/exercise-toolkit/.github/workflows/finish-exercise.yml@v0.8.1
+    uses: skills-kr/exercise-toolkit/.github/workflows/finish-exercise.yml@kr-v0.6.0
     with:
       issue-url: ${{ needs.find_exercise.outputs.issue-url }}
-      exercise-title: "Migrate Azure DevOps Repository"
+      exercise-title: "Azure DevOps 저장소 마이그레이션"
+
+  workshop_tracker:
+    name: Workshop Tracker에 완료 보고
+    needs: [finish_exercise]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Workshop Tracker에 완료 보고
+        if: success()
+        continue-on-error: true
+        run: |
+          SESSION_ID=$(jq -r '.sessionId' .github/workshop-config.json)
+          TRACK=$(jq -r '.track' .github/workshop-config.json)
+          API_URL=$(jq -r '.apiUrl' .github/workshop-config.json)
+          curl -s -X POST "$API_URL" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "sessionId": "'"$SESSION_ID"'",
+              "type": "end",
+              "step": 4,
+              "description": "ADO 통합 완료",
+              "username": "'"$GITHUB_ACTOR"'",
+              "repo": "'"$GITHUB_REPOSITORY"'",
+              "track": "'"$TRACK"'",
+              "runId": "'"$GITHUB_RUN_ID"'"
+            }' || true
